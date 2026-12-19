@@ -40,13 +40,16 @@ async function request(req, env) {
   if (!['add', 'remove'].includes(b.action) || !SYMBOL.test(symbol)) {
     return reply(env, { error: "That doesn't look like a stock symbol." }, 400);
   }
-  const num = v => (v === '' || v == null ? '' : Number(v) > 0 ? String(Number(v)) : null);
-  const below = num(b.below), above = num(b.above);
-  if (below === null || above === null) return reply(env, { error: 'Alert levels must be positive numbers.' }, 400);
+  // Percent below/above today's price; the workflow turns them into dollar levels.
+  const pct = (v, max) => (v === '' || v == null ? '' : Number(v) > 0 && Number(v) < max ? String(Number(v)) : null);
+  const below_pct = pct(b.below_pct, 100), above_pct = pct(b.above_pct, 1000);
+  if (below_pct === null || above_pct === null) {
+    return reply(env, { error: 'Percentages must be more than 0, and under 100 for "falls below".' }, 400);
+  }
 
   const id = crypto.randomUUID();
   const inputs = { action: b.action, symbol, request_id: id };
-  if (b.action === 'add') Object.assign(inputs, { name: String(b.name || '').trim().slice(0, 60), below, above });
+  if (b.action === 'add') Object.assign(inputs, { name: String(b.name || '').trim().slice(0, 60), below_pct, above_pct });
   const r = await github(env, '/actions/workflows/tickers.yml/dispatches', {
     method: 'POST', body: JSON.stringify({ ref: 'main', inputs }),
   });

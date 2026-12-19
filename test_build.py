@@ -29,6 +29,16 @@ for bad in [lambda: add(cfg, {"symbol": "COST"}), lambda: remove(cfg, "ZZZ"),
     except ValueError:
         pass
 
+from manage_tickers import from_pct
+assert from_pct(141.22, "10", -1) == 127 and from_pct(141.22, "10", 1) == 155  # rounded to $1 steps
+assert from_pct(3.17, 10, -1) == 2.86  # cheap stocks get cent steps
+assert from_pct(1041.02, 5, -1) == 990 and from_pct(1041.02, "", 1) is None
+for bad in ["0", "100", "-5", "abc"]:
+    try:
+        from_pct(100, bad, -1)
+        raise AssertionError(bad)
+    except ValueError:
+        pass
 assert crossings([1, 3, 1, 3], 2) == 3 and crossings([1, 2, 3], 2) == 1 and crossings([1, 1.5], 2) == 0
 closes = [100 + 10 * (i % 2) for i in range(250)] + [105]  # bounces 100<->110 daily, ends at 105
 below, above = suggest(closes)

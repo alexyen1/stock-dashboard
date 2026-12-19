@@ -1,6 +1,7 @@
 """Add or remove a ticker in config.yml. Run by the 'tickers' workflow, which the add-stock Worker starts.
 
-Inputs come from env: ACTION (add/remove), SYMBOL, and optional NAME, BELOW, ABOVE.
+Inputs come from env: ACTION (add/remove), SYMBOL, and optional NAME, BELOW_PCT, ABOVE_PCT
+(percent below/above today's price; saved as dollar levels, since alerts fire on crossing a fixed price).
 Prints one 'RESULT: ...' line, which the Worker shows on the page; exits 1 if nothing changed.
 """
 import json
@@ -27,6 +28,24 @@ def level(v):
     return int(v) if v == int(v) else v
 
 
+def step(price):
+    """A round-number increment of about 0.5% of the price: 1, 2, 5, 10, 20, 50..."""
+    raw = price * 0.005
+    mag = 10 ** math.floor(math.log10(raw))
+    return next(m * mag for m in (1, 2, 5, 10) if m * mag >= raw)
+
+
+def from_pct(price, pct, direction):
+    """Dollar level pct% below (direction -1) or above (+1) price, rounded to a round number."""
+    if pct in (None, ""):
+        return None
+    pct = float(pct)
+    if not 0 < pct < (100 if direction < 0 else 1000):
+        raise ValueError("percentages must be more than 0 (and under 100 for 'falls below')")
+    st = step(price)
+    return level(round(max(st, round(price * (1 + direction * pct / 100) / st) * st), 6))
+
+
 def symbols(text):
     return [str(t["symbol"]) for t in yaml.safe_load(text)["tickers"]]
 
@@ -42,16 +61,14 @@ def suggest(closes):
     rets = [math.log(b / a) for a, b in zip(closes, closes[1:])]
     mean = sum(rets) / len(rets)
     gap = max(MIN_GAP, math.sqrt(21 * sum((r - mean) ** 2 for r in rets) / len(rets)))  # 1-month 1σ move
-    raw = price * 0.005
-    mag = 10 ** math.floor(math.log10(raw))
-    step = next(m * mag for m in (1, 2, 5, 10) if m * mag >= raw)
+    st = step(price)
     # Walk outward from just past the gap; a level beyond the year's range has 0 crossings, so both loops end.
-    below = math.floor(price * (1 - gap) / step) * step
+    below = math.floor(price * (1 - gap) / st) * st
     while crossings(closes, below) > MAX_CROSSINGS:
-        below -= step
-    above = math.ceil(price * (1 + gap) / step) * step
+        below -= st
+    above = math.ceil(price * (1 + gap) / st) * st
     while crossings(closes, above) > MAX_CROSSINGS:
-        above += step
+        above += st
     return level(round(below, 6)), level(round(above, 6))
 
 
@@ -121,7 +138,8 @@ def main():
         if sym in symbols(text):
             raise ValueError(f"{sym} is already on the dashboard")
         name, explainer, closes = lookup(sym)
-        below, above = level(os.environ.get("BELOW")), level(os.environ.get("ABOVE"))
+        price = closes[-1]
+        below, above = from_pct(price, os.environ.get("BELOW_PCT"), -1), from_pct(price, os.environ.get("ABOVE_PCT"), 1)
         sb, sa = suggest(closes)
         entry = {"symbol": sym, "name": (os.environ.get("NAME") or "").strip()[:60] or name,
                  "below": sb if below is None else below, "above": sa if above is None else above, "about": explainer}
@@ -129,7 +147,8 @@ def main():
     except Exception as e:
         print(f"RESULT: Nothing changed: {e}")
         sys.exit(1)
-    print(f"RESULT: Added {entry['name']} ({sym}), alerts below ${entry['below']:,} and above ${entry['above']:,}.")
+    away = lambda v: f"${v:,} ({abs(v / price - 1) * 100:.0f}% {'below' if v < price else 'above'} today)"
+    print(f"RESULT: Added {entry['name']} ({sym}), alerts at {away(entry['below'])} and {away(entry['above'])}.")
 
 
 if __name__ == "__main__":

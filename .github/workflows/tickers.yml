@@ -8,8 +8,8 @@ on:
       action: {type: choice, options: [add, remove], required: true}
       symbol: {type: string, required: true}
       name: {type: string, required: false}
-      below: {type: string, required: false}
-      above: {type: string, required: false}
+      below_pct: {type: string, required: false, description: Alert this % below today's price}
+      above_pct: {type: string, required: false, description: Alert this % above today's price}
       request_id: {type: string, required: false, description: Lets the Worker find this run}
 
 permissions:
@@ -30,8 +30,8 @@ jobs:
           ACTION: ${{ inputs.action }}
           SYMBOL: ${{ inputs.symbol }}
           NAME: ${{ inputs.name }}
-          BELOW: ${{ inputs.below }}
-          ABOVE: ${{ inputs.above }}
+          BELOW_PCT: ${{ inputs.below_pct }}
+          ABOVE_PCT: ${{ inputs.above_pct }}
         # Retry on a fresh main if another add/remove or the daily run pushed first.
         run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
