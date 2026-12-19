@@ -6,4 +6,3 @@ tickers:
   - {symbol: NVDA, name: NVIDIA,          below: 115,  above: 175,  about: "NVIDIA, which makes the chips that power most AI and gaming."}
   - {symbol: TSM,  name: TSMC,            below: 310,  above: 380,  about: "TSMC, the Taiwan company that manufactures chips for Apple, NVIDIA and others."}
   - {symbol: SPY,  name: US stock market (S&P 500), below: 670,  above: 780, about: "A bundle of the 500 biggest US companies; a rough read on how the whole market is doing."}
-  - {symbol: "DJIA", name: "Global X Dow 30 Covered Call ETF", below: 20.4, above: 22.8, about: "The index measures the performance of a covered call strategy that holds a theoretical portfolio of the underlying stocks of the Dow…"}
