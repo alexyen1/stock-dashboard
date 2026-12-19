@@ -73,8 +73,8 @@
     <form id="add">
       <label>Stock symbol <input name="symbol" required pattern="[A-Za-z0-9.^=\-]{1,15}" placeholder="AAPL" autocapitalize="characters"></label>
       <label>Name (optional) <input name="name" maxlength="60" placeholder="Apple"></label>
-      <label>Alert if it falls this % below today (optional) <input name="below_pct" type="number" min="0.1" max="99" step="any" placeholder="10"></label>
-      <label>Alert if it rises this % above today (optional) <input name="above_pct" type="number" min="0.1" step="any" placeholder="10"></label>
+      <label>Alert if it falls this % below today (optional) <input name="below_pct" type="number" min="0.1" max="99" step="any" placeholder="e.g. 10"></label>
+      <label>Alert if it rises this % above today (optional) <input name="above_pct" type="number" min="0.1" step="any" placeholder="e.g. 10"></label>
       <label>Passphrase <input name="passphrase" type="password" required autocomplete="current-password"></label>
       <button>Add stock</button>
     </form>
