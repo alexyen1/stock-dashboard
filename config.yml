@@ -1,0 +1,7 @@
+# Edit freely. Alerts fire once when the last close crosses a level (and again only after it crosses back).
+# Levels set 2026-12-18 from a 1-year review; revisit roughly quarterly.
+tickers:
+  - {symbol: COST, name: Costco,          below: 1000, above: 1115}
+  - {symbol: NVDA, name: NVIDIA,          below: 115,  above: 175}
+  - {symbol: TSM,  name: TSMC,            below: 310,  above: 380}
+  - {symbol: SPY,  name: US stock market (S&P 500), below: 670,  above: 780}

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>My Stocks</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #5a6370; --line: #e3e6ea;
+    --up: #0f7b3f; --down: #b42318; --accent: #2f5fd0; --warn-bg: #fff4e0; --warn: #7a4a00; --ok-bg: #e9f5ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --card: #1a1f25; --text: #e8eaed; --muted: #a3acb8; --line: #2c333c;
+      --up: #4cc38a; --down: #ff8a80; --accent: #7aa2ff; --warn-bg: #3a2a0a; --warn: #ffd27a; --ok-bg: #16281f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  /* Narrow page keeps each card near phone width, so chart text stays ~1:1 with the 320-unit SVG. */
+  header, main { max-width: 780px; margin: 0 auto; padding: 20px 16px; }
+  header { padding-bottom: 0; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+  #summary { margin: 12px 0 8px; padding: 10px 12px; border-radius: 10px; font-weight: 600; color: var(--text); font-size: 1rem; background: var(--ok-bg); }
+  #summary.alert { background: var(--warn-bg); color: var(--warn); }
+  main { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h2 { margin: 0; font-size: 1.15rem; }
+  .sym { color: var(--muted); font-weight: 400; font-size: .7rem; letter-spacing: .5px; }
+  .card p { margin: 0; }
+  .about, .label, .alerts, .note { color: var(--muted); font-size: .9rem; }
+  .about { margin-bottom: 12px !important; }
+  .price { font-size: 2.2rem; font-weight: 700; letter-spacing: -.5px; }
+  .change { font-weight: 600; }
+  .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--muted); }
+  .banner { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px !important; font-weight: 600; }
+  svg { width: 100%; height: auto; display: block; margin: 10px 0; }
+  svg text { fill: var(--muted); font-size: 13.5px; }
+  .range { margin: 14px 0 0; }
+  .bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); margin: 30px 0 4px; }
+  .dot { position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; background: var(--accent);
+    border: 3px solid var(--card); transform: translate(-50%, -50%); }
+  .today { position: absolute; bottom: 12px; transform: translateX(-50%); font-size: .85rem; font-weight: 600; white-space: nowrap; }
+  .ends { display: flex; justify-content: space-between; font-size: .85rem; color: var(--muted); }
+  .alerts, .note { margin-top: 10px !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>My Stocks</h1>
+  <p id="updated">Loading…</p>
+  <p id="summary" role="status">Loading…</p>
+  <p>Alerts show up as “ALERT” in the subject line of this daily email; there is no separate alert email. An alert is a heads-up to take a look, not advice to buy or sell.</p>
+  <p><b>How to read this:</b> each card shows the price of one share, how it moved, a 6-month chart with your two alert levels as dashed lines, and where today’s price sits in the past year’s range.</p>
+</header>
+<main id="cards"></main>
+<script>
+// Plain-language one-liners; unknown symbols just get no explainer.
+const ABOUT = {
+  SPY: 'A bundle of the 500 biggest US companies; a rough read on how the whole market is doing.',
+  COST: 'Costco, the membership warehouse store chain.',
+  NVDA: 'NVIDIA, which makes the chips that power most AI and gaming.',
+  TSM: 'TSMC, the Taiwan company that manufactures chips for Apple, NVIDIA and others.',
+};
+const usd = n => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const lvl = n => usd(n).replace(/\.00$/, ''); // alert levels are usually round numbers
+const day = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const moved = (v, text) => `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : 'flat'}">${v > 0 ? '▲ up' : v < 0 ? '▼ down' : '■ no change'}${v ? ' ' + text : ''}</span>`;
+const crossed = t => `${t.name} ${t.alert === 'above' ? 'rose above' : 'fell below'} ${lvl(t.alert === 'above' ? t.above : t.below)}`;
+
+function chart(t) {
+  const W = 320, H = 170, R = 104, T = 10, B = 28; // right margin holds alert labels, bottom holds dates/prices
+  const closes = t.history.map(h => h[1]);
+  const lines = [t.above, t.below].filter(v => v != null);
+  let lo = Math.min(...closes, ...lines), hi = Math.max(...closes, ...lines);
+  const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+  const x = i => (i / (closes.length - 1)) * (W - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const path = closes.map((c, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(c).toFixed(1)}`).join('');
+  const [d0, c0] = t.history[0], [d1, c1] = t.history[t.history.length - 1];
+  let ya = t.above != null && y(t.above), yb = t.below != null && y(t.below);
+  if (ya !== false && yb !== false && yb - ya < 15) ya = yb - 15; // keep the two labels from overlapping
+  const level = (v, ly, text) => v == null ? '' : `<line x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--muted)" stroke-dasharray="4 4"/>
+      <text x="${W - R + 5}" y="${ly + 4}">${text} ${lvl(v)}</text>`;
+  const label = `Line chart of ${t.name}'s price over the past 6 months, from ${usd(c0)} on ${day(d0)} to ${usd(c1)} on ${day(d1)}.`
+    + (t.above != null ? ` Dashed line: alert if it rises to ${lvl(t.above)}.` : '') + (t.below != null ? ` Dashed line: alert if it falls to ${lvl(t.below)}.` : '');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+    ${level(t.above, ya, '↑ alert')}${level(t.below, yb, '↓ alert')}
+    <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+    <text x="0" y="${H - 6}">${day(d0)}: ${usd(c0)}</text>
+    <text x="${W}" y="${H - 6}" text-anchor="end">${day(d1)}: ${usd(c1)}</text>
+  </svg>`;
+}
+
+function card(t) {
+  const head = `<h2>${esc(t.name)} <span class="sym" title="Stock symbol">${esc(t.symbol)}</span></h2>
+    <p class="about">${esc(ABOUT[t.symbol] || '')}</p>`;
+  if (t.error) return `<article class="card">${head}<p class="note">Data unavailable right now. We couldn't get the latest price; it should be back with the next daily update.</p></article>`;
+
+  const hasChart = t.history && t.history.length > 1;
+  const hasYear = t.high_52w != null && t.low_52w != null;
+  const six = hasChart && (t.history[t.history.length - 1][1] / t.history[0][1] - 1) * 100;
+  const banner = t.alert ? `<p class="banner" role="alert">⚠ Alert: ${esc(crossed(t))}, one of your alert levels. Worth a look.</p>` : '';
+  const pos = hasYear && t.high_52w > t.low_52w ? Math.min(100, Math.max(0, (t.last_close - t.low_52w) / (t.high_52w - t.low_52w) * 100)) : 50;
+  const alerts = [t.above != null && `rises to ${lvl(t.above)}`, t.below != null && `falls to ${lvl(t.below)}`].filter(Boolean);
+
+  return `<article class="card">${head}${banner}
+    <p class="label">Price of 1 share at last close (${day(t.as_of)})</p>
+    <p class="price">${usd(t.last_close)}</p>
+    ${t.change != null ? `<p class="change">${moved(t.change, `${usd(Math.abs(t.change))} (${Math.abs(t.change_pct).toFixed(1)}%)`)} since the day before</p>` : ''}
+    ${hasChart ? `<p class="change">Past 6 months: ${moved(six, Math.abs(six).toFixed(0) + '%')}</p>${chart(t)}` : '<p class="note">Chart unavailable today.</p>'}
+    ${hasYear ? `<div class="range">
+      <p class="label">Past year: lowest to highest price</p>
+      <div class="bar" role="img" aria-label="Today's price of ${usd(t.last_close)} is ${Math.round(pos)}% of the way from the past year's low of ${usd(t.low_52w)} to its high of ${usd(t.high_52w)}.">
+        <span class="today" aria-hidden="true" style="left:${Math.min(85, Math.max(15, pos))}%">Today ${usd(t.last_close)}</span>
+        <span class="dot" style="left:${pos}%"></span></div>
+      <div class="ends" aria-hidden="true"><span>Low ${usd(t.low_52w)}</span><span>High ${usd(t.high_52w)}</span></div>
+    </div>` : ''}
+    ${alerts.length ? `<p class="alerts">Alert if it ${alerts.join(' or ')}.</p>` : ''}
+  </article>`;
+}
+
+fetch('data.json', { cache: 'no-store' })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(d => {
+    document.getElementById('updated').textContent = 'Updated ' + new Date(d.generated_at).toLocaleString('en-US',
+      { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }) + ' Eastern time';
+    const hits = d.tickers.filter(t => t.alert && !t.error);
+    const s = document.getElementById('summary');
+    s.textContent = hits.length ? `${hits.length} alert${hits.length > 1 ? 's' : ''}: ${hits.map(crossed).join('; ')}` : 'All quiet: no price crossed an alert level today';
+    s.classList.toggle('alert', hits.length > 0);
+    document.getElementById('cards').innerHTML = d.tickers.map(card).join('');
+  })
+  .catch(() => {
+    document.getElementById('updated').textContent = "Sorry, the latest prices couldn't be loaded. Please try again later.";
+    document.getElementById('summary').hidden = true;
+  });
+</script>
+</body>
+</html>

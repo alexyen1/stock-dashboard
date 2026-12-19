@@ -1,0 +1,64 @@
+name: Daily dashboard
+
+on:
+  schedule:
+    # 8 AM Eastern is 13:00 UTC in winter, 12:00 UTC in summer; the hour check below keeps the right one.
+    - cron: "0 12 * * 1-5"
+    - cron: "0 13 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency: daily
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - name: Only at 8 AM Eastern
+        id: gate
+        # shortcut: a schedule delayed past 9 AM ET is skipped that day; rare on GitHub.
+        run: |
+          if [ "${{ github.event_name }}" = schedule ] && [ "$(TZ=America/New_York date +%H)" != 08 ]; then
+            echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
+        with: {python-version: "3.12"}
+      - if: steps.gate.outputs.go == 'true'
+        run: pip install -r requirements.txt && python test_build.py
+
+      - name: Build
+        if: steps.gate.outputs.go == 'true'
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python build.py
+
+      - name: Save alert state
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git add state.json && git commit -m "Update alert state" && git push || echo "state unchanged"
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.go == 'true'
+        with: {path: site}
+      - uses: actions/deploy-pages@v4
+        if: steps.gate.outputs.go == 'true'
+
+      - name: Email
+        if: steps.gate.outputs.go == 'true'
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECIPIENTS: ${{ secrets.RECIPIENTS }}
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python send_email.py
