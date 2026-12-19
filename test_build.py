@@ -10,7 +10,12 @@ print("ok")
 
 from manage_tickers import add, crossings, remove, suggest, symbols
 
-cfg = open("config.yml").read()
+# Fixed sample, not the real config.yml: the real one changes whenever a stock is added from the page.
+cfg = """# Edit freely.
+tickers:
+  - {symbol: COST, name: Costco,          below: 1000, above: 1115, about: "Costco."}
+  - {symbol: NVDA, name: NVIDIA,          below: 115,  above: 175}
+"""
 added = add(cfg, {"symbol": "AAPL", "name": "Apple: Inc", "below": 200, "above": 260.5, "about": 'Makes "iPhones".'})
 assert symbols(added)[-1] == "AAPL" and added.startswith(cfg)
 assert added.endswith('{symbol: "AAPL", name: "Apple: Inc", below: 200, above: 260.5, about: "Makes \\"iPhones\\"."}\n')
