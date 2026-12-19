@@ -1,0 +1,11 @@
+name = "stock-dashboard-tickers"
+main = "index.js"
+compatibility_date = "2026-12-01"
+preview_urls = false
+
+[vars]
+REPO = "alexyen1/stock-dashboard"
+ALLOWED_ORIGIN = "https://alexyen1.github.io"
+# Secrets (set with `npx wrangler secret put NAME`, never committed):
+#   PASSPHRASE   - what you type on the dashboard to add/remove stocks
+#   GITHUB_TOKEN - fine-grained token for this repo only, with "Actions: read and write"

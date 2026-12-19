@@ -7,3 +7,26 @@ assert crossed("inside", "inside") is None
 assert crossed("inside", "below") == "below"  # dropped back and crossed again: alert again
 assert crossed("above", "below") == "below"
 print("ok")
+
+from manage_tickers import add, crossings, remove, suggest, symbols
+
+cfg = open("config.yml").read()
+added = add(cfg, {"symbol": "AAPL", "name": "Apple: Inc", "below": 200, "above": 260.5, "about": 'Makes "iPhones".'})
+assert symbols(added)[-1] == "AAPL" and added.startswith(cfg)
+assert added.endswith('{symbol: "AAPL", name: "Apple: Inc", below: 200, above: 260.5, about: "Makes \\"iPhones\\"."}\n')
+assert symbols(remove(added, "AAPL")) == symbols(cfg)
+assert "NVDA" not in symbols(remove(cfg, "NVDA")) and "# Edit freely" in remove(cfg, "NVDA")
+for bad in [lambda: add(cfg, {"symbol": "COST"}), lambda: remove(cfg, "ZZZ"),
+            lambda: add(cfg, {"symbol": "A", "below": 300, "above": 200})]:
+    try:
+        bad()
+        raise AssertionError("should have refused")
+    except ValueError:
+        pass
+
+assert crossings([1, 3, 1, 3], 2) == 3 and crossings([1, 2, 3], 2) == 1 and crossings([1, 1.5], 2) == 0
+closes = [100 + 10 * (i % 2) for i in range(250)] + [105]  # bounces 100<->110 daily, ends at 105
+below, above = suggest(closes)
+assert below < 100 and above > 110, (below, above)  # skips the busy 100-110 band
+assert crossings(closes, below) <= 6 and crossings(closes, above) <= 6
+print("ok")

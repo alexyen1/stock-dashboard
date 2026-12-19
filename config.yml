@@ -1,7 +1,8 @@
 # Edit freely. Alerts fire once when the last close crosses a level (and again only after it crosses back).
 # Levels set 2026-12-18 from a 1-year review; revisit roughly quarterly.
+# Stocks added from the dashboard page get a name, a one-line "about" and suggested levels from manage_tickers.py.
 tickers:
-  - {symbol: COST, name: Costco,          below: 1000, above: 1115}
-  - {symbol: NVDA, name: NVIDIA,          below: 115,  above: 175}
-  - {symbol: TSM,  name: TSMC,            below: 310,  above: 380}
-  - {symbol: SPY,  name: US stock market (S&P 500), below: 670,  above: 780}
+  - {symbol: COST, name: Costco,          below: 1000, above: 1115, about: "Costco, the membership warehouse store chain."}
+  - {symbol: NVDA, name: NVIDIA,          below: 115,  above: 175,  about: "NVIDIA, which makes the chips that power most AI and gaming."}
+  - {symbol: TSM,  name: TSMC,            below: 310,  above: 380,  about: "TSMC, the Taiwan company that manufactures chips for Apple, NVIDIA and others."}
+  - {symbol: SPY,  name: US stock market (S&P 500), below: 670,  above: 780, about: "A bundle of the 500 biggest US companies; a rough read on how the whole market is doing."}

@@ -70,7 +70,7 @@ def main():
     tickers = []
     for t in cfg["tickers"]:
         sym, below, above = t["symbol"], t.get("below"), t.get("above")
-        row = {"symbol": sym, "name": t.get("name", sym), "below": below, "above": above, "alert": None, "error": None}
+        row = {"symbol": sym, "name": t.get("name", sym), "about": t.get("about", ""), "below": below, "above": above, "alert": None, "error": None}
         try:
             d = fetch(sym)
         except Exception as e:

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <!-- Defense in depth: even if bad data slipped into the page, it can't load outside scripts or send data anywhere. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://stock-dashboard-tickers.ayenmit.workers.dev; base-uri 'none'; form-action 'none'">
 <title>My Stocks</title>
 <style>
   :root {
@@ -22,7 +22,7 @@
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   /* Narrow page keeps each card near phone width, so chart text stays ~1:1 with the 320-unit SVG. */
-  header, main { max-width: 780px; margin: 0 auto; padding: 20px 16px; }
+  header, main, footer { max-width: 780px; margin: 0 auto; padding: 20px 16px; }
   header { padding-bottom: 0; }
   h1 { margin: 0; font-size: 1.5rem; }
   header p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
@@ -48,6 +48,13 @@
   .today { position: absolute; bottom: 12px; transform: translateX(-50%); font-size: .85rem; font-weight: 600; white-space: nowrap; }
   .ends { display: flex; justify-content: space-between; font-size: .85rem; color: var(--muted); }
   .alerts, .note { margin-top: 10px !important; }
+  .stop { display: inline-block; margin-top: 10px; padding: 0; font-size: .85rem; color: var(--muted); background: none; text-decoration: underline; font-weight: 400; }
+  #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: min(92vw, 560px); padding: 12px 16px;
+    border-radius: 10px; background: var(--text); color: var(--bg); font-weight: 600; box-shadow: 0 4px 16px #0004; }
+  form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 10px; }
+  label { font-size: .85rem; color: var(--muted); display: grid; gap: 2px; }
+  input, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  button { background: var(--accent); color: var(--bg); border: 0; font-weight: 600; cursor: pointer; align-self: end; }
 </style>
 </head>
 <body>
@@ -59,14 +66,23 @@
   <p><b>How to read this:</b> each card shows the price of one share, how it moved, a 6-month chart with your two alert levels as dashed lines, and where today’s price sits in the past year’s range.</p>
 </header>
 <main id="cards"></main>
+<footer>
+  <section class="card">
+    <h2>Add a stock</h2>
+    <p class="note">Leave the alert levels blank to get suggested ones: round numbers the price rarely crossed in the past year. The name and a short description are looked up for you. The new card shows up here in a few minutes.</p>
+    <form id="add">
+      <label>Stock symbol <input name="symbol" required pattern="[A-Za-z0-9.^=\-]{1,15}" placeholder="AAPL" autocapitalize="characters"></label>
+      <label>Name (optional) <input name="name" maxlength="60" placeholder="Apple"></label>
+      <label>Alert if it falls below $ (optional) <input name="below" type="number" min="0" step="any"></label>
+      <label>Alert if it rises above $ (optional) <input name="above" type="number" min="0" step="any"></label>
+      <label>Passphrase <input name="passphrase" type="password" required autocomplete="current-password"></label>
+      <button>Add stock</button>
+    </form>
+  </section>
+</footer>
+<p id="toast" role="status" hidden></p>
 <script>
-// Plain-language one-liners; unknown symbols just get no explainer.
-const ABOUT = {
-  SPY: 'A bundle of the 500 biggest US companies; a rough read on how the whole market is doing.',
-  COST: 'Costco, the membership warehouse store chain.',
-  NVDA: 'NVIDIA, which makes the chips that power most AI and gaming.',
-  TSM: 'TSMC, the Taiwan company that manufactures chips for Apple, NVIDIA and others.',
-};
+const WORKER = 'https://stock-dashboard-tickers.ayenmit.workers.dev'; // the add-stock Worker in worker/
 const usd = n => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const lvl = n => usd(n).replace(/\.00$/, ''); // alert levels are usually round numbers
 const day = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -98,10 +114,63 @@ function chart(t) {
   </svg>`;
 }
 
+const stop = t => `<button type="button" class="stop" data-symbol="${esc(t.symbol)}">Stop tracking ${esc(t.symbol)}</button>`;
+const form = document.getElementById('add');
+form.passphrase.value = localStorage.getItem('passphrase') || '';
+const toast = text => { const el = document.getElementById('toast'); el.textContent = text; el.hidden = !text; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Ask the Worker, follow the GitHub run it starts, then reload data.json until the change shows up.
+async function change(action, fields) {
+  const symbol = fields.symbol.trim().toUpperCase();
+  toast(`${action === 'add' ? 'Adding' : 'Removing'} ${symbol}…`);
+  try {
+    const r = await fetch(WORKER + '/tickers', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...fields, action, symbol }) });
+    const res = await r.json();
+    if (!r.ok) return toast(res.error || 'Something went wrong.'), setTimeout(() => toast(''), 8000), false;
+    localStorage.setItem('passphrase', fields.passphrase);
+    let st = {};
+    for (let i = 0; i < 60 && !['done', 'failed'].includes(st.state); i++) {
+      await sleep(5000);
+      st = await (await fetch(`${WORKER}/status?id=${res.id}`)).json();
+      if (st.state === 'running') toast(`${action === 'add' ? 'Looking up' : 'Removing'} ${symbol}…`);
+    }
+    if (st.state !== 'done') return toast(st.message || 'This is taking a while; check back later.'), false;
+    toast(st.message + ' Updating the page…');
+    for (let i = 0; i < 40; i++) {
+      await sleep(15000);
+      const d = await load();
+      if (d && d.tickers.some(t => t.symbol === symbol) === (action === 'add')) return toast(''), true;
+    }
+    toast(st.message + ' It will show up after the next page update.');
+    return true;
+  } catch {
+    toast("Couldn't reach the add-stock service. Please try again later.");
+    return false;
+  }
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(form));
+  if (f.below && f.above && +f.below >= +f.above) return toast('The "falls below" level must be lower than the "rises above" level.');
+  form.querySelector('button').disabled = true;
+  if (await change('add', f)) form.reset(), form.passphrase.value = localStorage.getItem('passphrase');
+  form.querySelector('button').disabled = false;
+});
+
+document.getElementById('cards').addEventListener('click', e => {
+  const sym = e.target.dataset?.symbol;
+  if (!sym || !confirm(`Stop tracking ${sym}? It will leave the dashboard and the daily email.`)) return;
+  const passphrase = localStorage.getItem('passphrase') || prompt('Passphrase');
+  if (passphrase) change('remove', { symbol: sym, passphrase });
+});
+
 function card(t) {
   const head = `<h2>${esc(t.name)} <span class="sym" title="Stock symbol">${esc(t.symbol)}</span></h2>
-    <p class="about">${esc(ABOUT[t.symbol] || '')}</p>`;
-  if (t.error) return `<article class="card">${head}<p class="note">Data unavailable right now. We couldn't get the latest price; it should be back with the next daily update.</p></article>`;
+    <p class="about">${esc(t.about || '')}</p>`;
+  if (t.error) return `<article class="card">${head}<p class="note">Data unavailable right now. We couldn't get the latest price; it should be back with the next daily update.</p>${stop(t)}</article>`;
 
   const hasChart = t.history && t.history.length > 1;
   const hasYear = t.high_52w != null && t.low_52w != null;
@@ -123,10 +192,11 @@ function card(t) {
       <div class="ends" aria-hidden="true"><span>Low ${usd(t.low_52w)}</span><span>High ${usd(t.high_52w)}</span></div>
     </div>` : ''}
     ${alerts.length ? `<p class="alerts">Alert if it ${alerts.join(' or ')}.</p>` : ''}
+    ${stop(t)}
   </article>`;
 }
 
-fetch('data.json', { cache: 'no-store' })
+const load = () => fetch('data.json', { cache: 'no-store' })
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
   .then(d => {
     document.getElementById('updated').textContent = 'Updated ' + new Date(d.generated_at).toLocaleString('en-US',
@@ -135,12 +205,15 @@ fetch('data.json', { cache: 'no-store' })
     const s = document.getElementById('summary');
     s.textContent = hits.length ? `${hits.length} alert${hits.length > 1 ? 's' : ''}: ${hits.map(crossed).join('; ')}` : 'All quiet: no price crossed an alert level today';
     s.classList.toggle('alert', hits.length > 0);
+    s.hidden = false;
     document.getElementById('cards').innerHTML = d.tickers.map(card).join('');
+    return d;
   })
   .catch(() => {
     document.getElementById('updated').textContent = "Sorry, the latest prices couldn't be loaded. Please try again later.";
     document.getElementById('summary').hidden = true;
   });
+load();
 </script>
 </body>
 </html>

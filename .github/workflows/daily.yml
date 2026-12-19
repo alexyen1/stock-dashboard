@@ -6,6 +6,8 @@ on:
     - cron: "0 12 * * 1-5"
     - cron: "0 13 * * 1-5"
   workflow_dispatch:
+    inputs:
+      email: {type: boolean, default: true, description: Send the email}
 
 permissions:
   contents: write
@@ -55,7 +57,7 @@ jobs:
         if: steps.gate.outputs.go == 'true'
 
       - name: Email
-        if: steps.gate.outputs.go == 'true'
+        if: steps.gate.outputs.go == 'true' && github.event.inputs.email != 'false'
         env:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
