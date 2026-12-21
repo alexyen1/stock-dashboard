@@ -3,6 +3,9 @@ main = "index.js"
 compatibility_date = "2026-12-01"
 preview_urls = false
 
+[triggers]
+crons = ["0,15,30,45 12,13 * * mon-fri"] # UTC; daily() keeps only 8 AM Eastern
+
 [vars]
 REPO = "alexyen1/stock-dashboard"
 ALLOWED_ORIGIN = "https://alexyen1.github.io"

@@ -1,15 +1,19 @@
 name: Daily dashboard
 
+# The Worker and the check below look for "email" in this name to tell whether today's email went out.
+run-name: ${{ github.event.inputs.email == 'false' && 'Rebuild page' || 'Daily dashboard email' }}
+
 on:
   schedule:
-    # 8 AM Eastern is 13:00 UTC in winter, 12:00 UTC in summer; the hour check below keeps the right one.
-    - cron: "0 12 * * 1-5"
-    - cron: "0 13 * * 1-5"
+    # Backup only: the Worker (worker/) starts this at 8 AM Eastern. GitHub can delay or drop scheduled runs.
+    - cron: "17 9 * * 1-5"
+      timezone: "America/New_York"
   workflow_dispatch:
     inputs:
       email: {type: boolean, default: true, description: Send the email}
 
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -22,12 +26,18 @@ jobs:
     environment:
       name: github-pages
     steps:
-      - name: Only at 8 AM Eastern
+      - name: Skip the backup if today's email already went out
         id: gate
-        # shortcut: a schedule delayed past 9 AM ET is skipped that day; rare on GitHub.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = schedule ] && [ "$(TZ=America/New_York date +%H)" != 08 ]; then
-            echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+          sent=0
+          if [ "${{ github.event_name }}" = schedule ]; then
+            sent=$(gh run list -R "$GITHUB_REPOSITORY" --workflow daily.yml --limit 100 --created ">=$(date -u +%F)T05:00:00Z" \
+              --json databaseId,displayTitle,conclusion \
+              --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .conclusion == \"success\" and (.displayTitle | contains(\"email\")))] | length")
+          fi
+          if [ "$sent" = 0 ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
 
       - uses: actions/checkout@v4
         if: steps.gate.outputs.go == 'true'

@@ -1,5 +1,6 @@
 // Add/remove stocks from the dashboard page: checks the passphrase, then starts the "tickers" GitHub workflow,
 // which looks the stock up, edits config.yml and rebuilds the page. GET /status reports how that run went.
+// It also starts the daily email on a timer (see daily()).
 // shortcut: no rate limit on passphrase guesses; fine with a long random passphrase, add Cloudflare rate limiting if it's ever short.
 
 const SYMBOL = /^[A-Z0-9.^=-]{1,15}$/;
@@ -78,7 +79,25 @@ async function status(url, env) {
   return reply(env, { state: ok ? 'done' : 'failed', message: message || (ok ? 'Done.' : "Something went wrong; see the repo's Actions tab.") });
 }
 
+// Cron ticks every 15 minutes from 8:00 to 8:45 AM Eastern; each one starts the daily email unless today's is running or done.
+async function daily(time, env) {
+  const hour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(time);
+  if (Number(hour) !== 8) return; // the cron is in UTC, so it covers both the summer and winter hour
+  const since = `${new Date(time).toISOString().slice(0, 10)}T05:00:00Z`;
+  const list = await github(env, `/actions/workflows/daily.yml/runs?per_page=100&created=${encodeURIComponent('>=' + since)}`);
+  if (!list.ok) throw new Error(`GitHub refused to list runs (${list.status})`);
+  const { workflow_runs } = await list.json();
+  if (workflow_runs.some(r => r.display_title.includes('email') && (r.status !== 'completed' || r.conclusion === 'success'))) return;
+  const r = await github(env, '/actions/workflows/daily.yml/dispatches', {
+    method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { email: 'true' } }),
+  });
+  if (!r.ok) throw new Error(`GitHub refused to start the daily email (${r.status})`);
+}
+
 export default {
+  async scheduled(event, env) {
+    await daily(event.scheduledTime, env);
+  },
   async fetch(req, env) {
     if (!env.PASSPHRASE || env.PASSPHRASE.length < 12 || !env.GITHUB_TOKEN) {
       return reply(env, { error: 'The Worker is missing its PASSPHRASE (12+ characters) or GITHUB_TOKEN secret.' }, 500);
